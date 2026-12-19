@@ -11,14 +11,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { GpsPoint, putSegment } from "@/lib/recorder/store";
 import { UploadState, drain } from "@/lib/recorder/uploader";
+import PermissionSetup from "./PermissionSetup";
 
 const SEGMENT_MS = 2 * 60 * 1000;   // free Supabase plan: 50 MB per file
 const BITRATE = 3_000_000;           // ~45 MB per 2-minute segment at 1080p
 const GPS_OK_M = 30;                 // need a fix at least this accurate to start
 const PRE_ROLL_MS = 3000;            // GPS fixes from just before a segment, for interpolation
 
-type Phase = "unsupported" | "intro" | "align" | "recording" | "stopped";
+type Phase = "checking" | "unsupported" | "intro" | "align" | "recording" | "stopped";
 type Tilt = { ok: boolean; msg: string } | null;
+
+function needsMotionPermission(): boolean {
+  return typeof DeviceMotionEvent !== "undefined" &&
+    typeof (DeviceMotionEvent as unknown as { requestPermission?: unknown }).requestPermission === "function";
+}
 
 function inAppBrowser(): boolean {
   return /FBAN|FBAV|Instagram|WhatsApp|Line\/|Snapchat|; wv\)/i.test(navigator.userAgent);
@@ -48,7 +54,7 @@ function checkTilt(g: { x: number; y: number; z: number }, landscape: boolean): 
 }
 
 export default function Recorder() {
-  const [phase, setPhase] = useState<Phase>("intro");
+  const [phase, setPhase] = useState<Phase>("checking"); // check the browser before any permission popup
   const [problem, setProblem] = useState<string | null>(null);
   const [fix, setFix] = useState<GeolocationPosition | null>(null);
   const [tilt, setTilt] = useState<Tilt>(null);
@@ -79,6 +85,8 @@ export default function Recorder() {
     } else if (!format.current || !navigator.mediaDevices?.getUserMedia || !navigator.geolocation) {
       setPhase("unsupported");
       setProblem("This browser can't record video with GPS. Please open this page in Safari (iPhone) or Chrome (Android).");
+    } else {
+      setPhase("intro");
     }
     kick();
     window.addEventListener("online", kick);
@@ -110,43 +118,27 @@ export default function Recorder() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [keepAwake]);
 
-  // Must run inside a tap: iPhone only shows permission prompts for a user gesture.
-  async function start() {
-    setProblem(null);
-    try {
-      // iPhone needs explicit permission for motion sensors; Android grants it silently.
-      const DME = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
-      if (DME.requestPermission) await DME.requestPermission().catch(() => "denied");
-
-      stream.current = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
-      });
-
-      watchId.current = navigator.geolocation.watchPosition(
-        (p) => {
-          setFix(p);
-          gpsLog.current.push({
-            t: p.timestamp, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy,
-            heading: p.coords.heading ?? null, speed: p.coords.speed ?? null,
-          });
-        },
-        (e) => setProblem(e.code === e.PERMISSION_DENIED
-          ? "Location is blocked. Allow location for this site in your browser settings, then reload."
-          : "Waiting for GPS… go outside or near a window."),
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
-      );
-
-      window.addEventListener("devicemotion", onMotion.current);
-      await keepAwake();
-      setPhase("align");
-    } catch (e) {
-      const name = (e as Error).name;
-      setProblem(name === "NotAllowedError"
-        ? "Camera is blocked. Allow camera for this site in your browser settings, then reload."
-        : `Could not start the camera (${name}).`);
-    }
-  }
+  // Called by PermissionSetup once location and camera are allowed (asked automatically on open).
+  const onPermissions = useCallback((camera: MediaStream) => {
+    stream.current = camera;
+    watchId.current = navigator.geolocation.watchPosition(
+      (p) => {
+        setFix(p);
+        setProblem(null);
+        gpsLog.current.push({
+          t: p.timestamp, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy,
+          heading: p.coords.heading ?? null, speed: p.coords.speed ?? null,
+        });
+      },
+      (e) => e.code !== e.PERMISSION_DENIED && setProblem("Waiting for GPS… go outside or near a window."),
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
+    );
+    // Android gives motion data without asking, so the angle check runs from the start. iPhone
+    // only asks during a tap: there it starts with the "Start recording" tap (see record()).
+    if (!needsMotionPermission()) window.addEventListener("devicemotion", onMotion.current);
+    keepAwake();
+    setPhase("align");
+  }, [keepAwake]);
 
   // One stable listener (so it can be removed), throttled: no need to re-render 60 times a second.
   const lastTilt = useRef(0);
@@ -196,6 +188,14 @@ export default function Recorder() {
   }
 
   async function record() {
+    // iPhone: the motion popup is only allowed during a tap, so ask here (first thing in the tap).
+    if (needsMotionPermission()) {
+      const DME = DeviceMotionEvent as unknown as { requestPermission: () => Promise<string> };
+      DME.requestPermission()
+        .then((r) => r === "granted" && window.addEventListener("devicemotion", onMotion.current))
+        .catch(() => {}); // refused: record without the angle check
+    }
+    keepAwake();
     try {
       const r = await fetch("/api/drives", { method: "POST", body: JSON.stringify({ device: navigator.userAgent }) });
       const d = await r.json();
@@ -234,16 +234,16 @@ export default function Recorder() {
   const angleOk = tilt === null || tilt.ok; // no motion sensor: don't block
   const mmss = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
 
+  if (phase === "checking") return null;
+
   if (phase === "unsupported" || phase === "intro") {
     return (
       <div className="mx-auto max-w-md space-y-4 p-6">
         <h1 className="text-xl font-semibold">Record a drive</h1>
         {phase === "intro" && (
           <>
-            <p>Mount the phone on the windshield, sideways, camera facing the road. Then tap start.</p>
-            <p className="text-sm text-neutral-600">The phone will ask for camera, location and motion access. Tap “Allow” each time.</p>
-            <button onClick={start} className="w-full rounded-xl bg-blue-700 py-4 text-lg font-semibold text-white">Start camera</button>
-            <Link href="/guide" className="block text-center text-sm text-blue-700 underline">How to film (1 minute read)</Link>
+            <PermissionSetup onReady={onPermissions} />
+            <Link href="/guide" className="block text-center text-sm text-indigo-700 underline">How to film (1 minute read)</Link>
           </>
         )}
         {problem && <p className="rounded bg-red-50 p-3 text-red-800">{problem}</p>}
