@@ -62,7 +62,8 @@ def process_segment(db: Supabase, model, segment: dict, video: Path, gps: GpsLog
     # Idempotent: Cloud Run retries a failed job, so first remove anything an earlier attempt
     # wrote for this segment. Boards left without sightings delete themselves (SQL trigger).
     db.delete("sightings", {"segment_id": segment["id"]})
-    tracks, fw, fh = track.run_tracking(video, model, imgsz=imgsz, stride=stride)
+    extra_rot = track.auto_orient(video, model, imgsz=imgsz)
+    tracks, fw, fh = track.run_tracking(video, model, imgsz=imgsz, stride=stride, extra_rot=extra_rot)
     merge = track.merge_fragments(tracks, fw)
     summaries = [summarize(tr, gps, fw, fh) for tr in merge]
 
@@ -92,7 +93,7 @@ def process_segment(db: Supabase, model, segment: dict, video: Path, gps: GpsLog
     photos: dict = {i: {"crop": None, "frames": []} for i in range(len(merge))}
     sighting_ids = [str(uuid.uuid4()) for _ in merge]
     prefix = f"{segment['drive_id']}/{segment['id']}"
-    for fi, _, frame in track.frames(video, wanted=set(keep)):
+    for fi, _, frame in track.frames(video, wanted=set(keep), extra_rot=extra_rot):
         for i, d, is_best in keep[fi]:
             base = f"{prefix}/{sighting_ids[i]}"
             if summaries[i]["visible"]:

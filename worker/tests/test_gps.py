@@ -38,6 +38,12 @@ def test_heading_unknown_when_stopped(tmp_path):
     assert g.at(2.0).heading is None
 
 
-def test_skips_fixes_without_position(tmp_path):
+def test_single_fix_is_a_standing_car(tmp_path):
+    g = log(tmp_path, [{"t": 0, "lat": 33.0, "lon": 35.0}, {"t": 1000, "lat": None, "lon": None}])
+    assert g.at(5).lat == pytest.approx(33.0)
+    assert g.at(5).heading is None
+
+
+def test_no_fix_fails(tmp_path):
     with pytest.raises(ValueError):
-        log(tmp_path, [{"t": 0, "lat": 33.0, "lon": 35.0}, {"t": 1000, "lat": None, "lon": None}])
+        log(tmp_path, [{"t": 0, "lat": None, "lon": None}])

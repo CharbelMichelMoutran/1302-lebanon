@@ -61,8 +61,10 @@ class GpsLog:
     def load(cls, path: Path) -> "GpsLog":
         d = json.loads(Path(path).read_text())
         pts = [p for p in d["points"] if p.get("lat") is not None and p.get("lon") is not None]
-        if len(pts) < 2:
-            raise ValueError(f"{path}: need at least 2 GPS fixes, got {len(pts)}")
+        if not pts:
+            raise ValueError(f"{path}: no GPS fixes")
+        if len(pts) == 1:  # very short clip: treat the car as standing at that one fix
+            pts = [pts[0], {**pts[0], "t": pts[0]["t"] + 1000}]
         nan = float("nan")
         return cls(
             datetime.fromisoformat(d["started_at"].replace("Z", "+00:00")),

@@ -75,13 +75,20 @@ def rotation_of(video: Path) -> int:
     return int(float(out.splitlines()[0])) if out else 0
 
 
-def frames(video: Path, stride: int = 1, wanted: Optional[set] = None) -> Iterator[tuple]:
+def frames(video: Path, stride: int = 1, wanted: Optional[set] = None, extra_rot: Optional[int] = None) -> Iterator[tuple]:
     """Yield (frame index, seconds, upright frame) for every stride-th frame, or only the
-    frame indices in `wanted`. grab() skips a frame without decoding it, which is cheap."""
+    frame indices in `wanted`. grab() skips a frame without decoding it, which is cheap.
+    extra_rot (a cv2.ROTATE_* code) is applied after the file's own rotation flag: see auto_orient."""
     cap = cv2.VideoCapture(str(video))
     cap.set(cv2.CAP_PROP_ORIENTATION_AUTO, 0)  # we rotate explicitly, never twice
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    rot = ROTATE.get(rotation_of(video))
+    file_rot = ROTATE.get(rotation_of(video))
+
+    def rot(frame):
+        if file_rot is not None:
+            frame = cv2.rotate(frame, file_rot)
+        return cv2.rotate(frame, extra_rot) if extra_rot is not None else frame
+
     last = max(wanted) if wanted else None
     i = 0
     while last is None or i <= last:
@@ -97,18 +104,45 @@ def frames(video: Path, stride: int = 1, wanted: Optional[set] = None) -> Iterat
             # take each frame's own timestamp; fall back to index / fps when it is missing.
             ms = cap.get(cv2.CAP_PROP_POS_MSEC)
             t = ms / 1000 if ms > 0 or i == 0 else i / fps
-            yield i, t, (cv2.rotate(frame, rot) if rot is not None else frame)
+            yield i, t, rot(frame)
         i += 1
     cap.release()
 
 
-def run_tracking(video: Path, model, imgsz: int = 1280, conf: float = 0.25, stride: int = 6):
+def auto_orient(video: Path, model, imgsz: int = 1280, samples: int = 8) -> Optional[int]:
+    """Extra rotation that makes the road upright, or None.
+
+    A phone with rotation lock on records "portrait" video even when held sideways, so the road
+    comes out turned 90 degrees (which way depends on how it was held). Only portrait-shaped
+    video is checked: we run the detector on a few frames turned each way and keep the
+    orientation it is most confident in. The model was trained on upright roads, so it scores
+    far higher on the right one. A clear margin is required before rotating anything.
+    """
+    cap = cv2.VideoCapture(str(video))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 3600
+    cap.release()
+    wanted = set(np.linspace(n * 0.1, n * 0.9, samples).astype(int).tolist())
+    imgs = [f for _, _, f in frames(video, wanted=wanted)]
+    if not imgs or imgs[0].shape[0] <= imgs[0].shape[1]:
+        return None  # already landscape
+    scores = {}
+    for code in (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+        batch = [cv2.rotate(f, code) if code is not None else f for f in imgs]
+        total = 0.0
+        for r in model.predict(batch, imgsz=imgsz, conf=0.25, verbose=False):
+            total += sum(c for c, k in zip(r.boxes.conf.tolist(), r.boxes.cls.int().tolist()) if k not in DROP_CLASSES)
+        scores[code] = total
+    best = max(scores, key=scores.get)
+    return best if best is not None and scores[best] > 1.3 * scores[None] + 0.5 else None
+
+
+def run_tracking(video: Path, model, imgsz: int = 1280, conf: float = 0.25, stride: int = 6, extra_rot: Optional[int] = None):
     """Returns (tracks, frame_w, frame_h). stride 6 on 30 fps = 5 fps: enough overlap for the
     tracker to link boxes, six times less compute than every frame."""
     tracks: dict = {}
     w = h = 0
     model.predictor = None  # fresh tracker state per segment
-    for i, t, frame in frames(video, stride):
+    for i, t, frame in frames(video, stride, extra_rot=extra_rot):
         h, w = frame.shape[:2]
         r = model.track(frame, persist=True, tracker="bytetrack.yaml", imgsz=imgsz, conf=conf, verbose=False)[0]
         if r.boxes.id is None:

@@ -15,11 +15,12 @@ import PermissionSetup from "./PermissionSetup";
 
 const SEGMENT_MS = 2 * 60 * 1000;   // free Supabase plan: 50 MB per file
 const BITRATE = 3_000_000;           // ~45 MB per 2-minute segment at 1080p
-const GPS_OK_M = 30;                 // need a fix at least this accurate to start
+const GPS_OK_M = 50;                 // need a fix at least this accurate to start (the only hard requirement)
 const PRE_ROLL_MS = 3000;            // GPS fixes from just before a segment, for interpolation
 
 type Phase = "checking" | "unsupported" | "intro" | "align" | "recording" | "stopped";
-type Tilt = { ok: boolean; msg: string } | null;
+// ok/msg = advisory angle hint (never blocks recording); uiRot = degrees to turn the overlay
+type Tilt = { ok: boolean; msg: string; uiRot: number } | null;
 
 function needsMotionPermission(): boolean {
   return typeof DeviceMotionEvent !== "undefined" &&
@@ -42,15 +43,25 @@ function pickMime(): { mime: string; ext: "mp4" | "webm" } | null {
   return null;
 }
 
-/** Lenient angle check from the gravity vector. In landscape, gravity runs along the phone's
- *  long (x) axis. Pointing at the sky or the dashboard puts gravity on z (through the screen);
- *  a tilted horizon puts it on y. Slightly skewed is fine: only clear problems are flagged. */
-function checkTilt(g: { x: number; y: number; z: number }, landscape: boolean): Tilt {
-  if (!landscape) return { ok: false, msg: "Turn the phone sideways (landscape)" };
-  const n = Math.hypot(g.x, g.y, g.z) || 9.81;
-  if (Math.abs(g.z) / n > 0.6) return { ok: false, msg: "Point the camera at the road ahead, not up or down" };
-  if (Math.abs(g.y) / n > 0.45) return { ok: false, msg: "Straighten the phone: the horizon is tilted" };
-  return { ok: true, msg: "Angle looks good" };
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+
+/** Angle hint from the gravity sensor, never from the screen shape: with rotation lock on (very
+ *  common) the page stays portrait even when the phone is held sideways. Very lenient, advisory
+ *  only: it flags clearly wrong angles and never blocks recording.
+ *  Also returns how far to turn the on-screen overlay so its text reads upright however the
+ *  phone is held (the camera preview itself already looks right to the user). */
+function checkTilt(raw: { x: number; y: number; z: number }): Tilt {
+  // "up" in phone coordinates (x = right edge, y = top edge, z = out of the screen).
+  // iPhone Safari reports these with the opposite sign to Android.
+  const s = isIOS() ? -1 : 1;
+  const u = { x: s * raw.x, y: s * raw.y, z: s * raw.z };
+  const n = Math.hypot(u.x, u.y, u.z) || 9.81;
+  const sideways = Math.abs(u.x) > Math.abs(u.y);
+  const screenPortrait = window.innerHeight > window.innerWidth;
+  const uiRot = sideways && screenPortrait ? (u.x > 0 ? 90 : -90) : 0;
+  if (!sideways) return { ok: false, msg: "Tip: hold the phone sideways", uiRot };
+  if (Math.abs(u.z) / n > 0.8) return { ok: false, msg: "Tip: point the camera at the road ahead", uiRot };
+  return { ok: true, msg: "", uiRot };
 }
 
 export default function Recorder() {
@@ -148,7 +159,7 @@ export default function Recorder() {
     const now = performance.now();
     if (now - lastTilt.current < 300) return;
     lastTilt.current = now;
-    setTilt(checkTilt({ x: g.x, y: g.y, z: g.z }, window.innerWidth > window.innerHeight));
+    setTilt(checkTilt({ x: g.x, y: g.y, z: g.z }));
   });
 
   // The <video> preview only exists from the align screen on, so attach the camera then.
@@ -270,18 +281,30 @@ export default function Recorder() {
   }
 
   // align + recording: full-screen camera with the guide overlay
-  const ready = gpsReady && angleOk;
+  const ready = gpsReady; // the angle is only a hint: a slightly skewed video still works
+  const rot = tilt?.uiRot ?? 0;
+  // overlay turned to match how the phone is held (rotation lock keeps the page portrait)
+  const overlay: React.CSSProperties = rot
+    ? { position: "absolute", top: "50%", left: "50%", width: "100dvh", height: "100dvw", transform: `translate(-50%, -50%) rotate(${rot}deg)` }
+    : { position: "absolute", inset: 0 };
   return (
     <div className="fixed inset-0 z-20 bg-black">
       <video ref={video} autoPlay playsInline muted className="absolute inset-0 h-full w-full object-cover" />
+      <div style={overlay}>
       {/* guide: horizon around the middle, car hood along the bottom edge */}
-      <div className={`pointer-events-none absolute inset-3 rounded-lg border-4 ${phase === "recording" ? (angleOk ? "border-red-500/70" : "border-amber-400") : ready ? "border-green-500" : "border-amber-400"}`}>
-        <div className="absolute inset-x-0 top-[45%] border-t-2 border-dashed border-white/70">
-          <span className="ml-2 text-xs text-white/80">horizon about here</span>
-        </div>
-        <div className="absolute inset-x-0 bottom-0 h-[12%] bg-white/10">
-          <span className="ml-2 text-xs text-white/80">car hood here (or just below)</span>
-        </div>
+      <div className={`pointer-events-none absolute inset-3 rounded-lg border-4 ${phase === "recording" ? "border-red-500/70" : ready ? (angleOk ? "border-green-500" : "border-green-500/60") : "border-amber-400"}`}>
+        {/* only once we know how the phone is held (iPhone: after the first tap); before that,
+            nothing on screen depends on orientation */}
+        {tilt && (
+          <>
+            <div className="absolute inset-x-0 top-[45%] border-t-2 border-dashed border-white/70">
+              <span className="ml-2 text-xs text-white/80">horizon about here</span>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 h-[12%] bg-white/10">
+              <span className="ml-2 text-xs text-white/80">car hood here (or just below)</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="absolute inset-x-0 top-4 flex flex-col items-center gap-1 text-sm">
@@ -289,7 +312,7 @@ export default function Recorder() {
         <span className={`rounded px-3 py-1 ${gpsReady ? "bg-green-700" : "bg-amber-600"} text-white`}>
           {fix ? `GPS ±${Math.round(fix.coords.accuracy)} m${gpsReady ? "" : " (waiting for better signal)"}` : "Waiting for GPS…"}
         </span>
-        {tilt && !tilt.ok && <span className="rounded bg-amber-600 px-3 py-1 text-white">{tilt.msg}</span>}
+        {tilt && !tilt.ok && <span className="rounded bg-black/60 px-3 py-1 text-white">{tilt.msg}</span>}
         {problem && <span className="rounded bg-red-700 px-3 py-1 text-white">{problem}</span>}
         {phase === "recording" && upload.pending > 0 && (
           <span className="rounded bg-black/60 px-3 py-1 text-white">
@@ -298,15 +321,16 @@ export default function Recorder() {
         )}
       </div>
 
-      <div className="absolute inset-x-0 bottom-8 flex justify-center">
+      <div className={`absolute inset-x-0 flex justify-center ${tilt ? "bottom-8" : "top-1/2 -translate-y-1/2"}`}>
         {phase === "align" ? (
           <button onClick={record} disabled={!ready}
             className="rounded-full bg-red-600 px-10 py-5 text-lg font-bold text-white shadow-lg disabled:bg-neutral-500">
-            {ready ? "Start recording" : gpsReady ? "Fix the phone angle" : "Waiting for GPS…"}
+            {ready ? "Start recording" : "Waiting for GPS…"}
           </button>
         ) : (
           <button onClick={stop} className="rounded-full bg-white px-10 py-5 text-lg font-bold text-red-700 shadow-lg">Stop</button>
         )}
+      </div>
       </div>
     </div>
   );
