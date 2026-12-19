@@ -28,7 +28,7 @@ export default function AreaPanel({ area, index, onPickArea, onPickBoard, onClos
   const crumbs = lineage(area.pcode).map((p) => index.get(p)).filter(Boolean) as AreaIndex[];
 
   return (
-    <aside className="absolute inset-x-0 bottom-0 flex max-h-[60%] flex-col rounded-t-xl bg-white shadow-2xl sm:inset-y-3 sm:left-3 sm:right-auto sm:max-h-none sm:w-96 sm:rounded-xl">
+    <aside className="absolute inset-x-0 bottom-0 flex max-h-[60%] flex-col rounded-t-xl bg-white shadow-xl ring-1 ring-black/5 sm:inset-y-3 sm:left-3 sm:right-auto sm:max-h-none sm:w-96 sm:rounded-xl">
       <div className="border-b border-neutral-200 p-4">
         <nav className="mb-1 flex flex-wrap items-center gap-1 text-xs text-neutral-500" aria-label="Breadcrumb">
           <button onClick={() => onPickArea(null)} className="hover:underline">Lebanon</button>

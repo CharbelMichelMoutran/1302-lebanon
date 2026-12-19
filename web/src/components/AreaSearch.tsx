@@ -32,10 +32,10 @@ export default function AreaSearch({ index, onPick }: { index: Map<string, AreaI
         role="combobox"
         aria-expanded={hits.length > 0}
         aria-controls="area-hits"
-        className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm shadow focus:outline-none focus:ring-2 focus:ring-blue-600"
+        className="w-full rounded-xl bg-transparent px-3 py-2.5 text-sm placeholder:text-neutral-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       />
       {hits.length > 0 && (
-        <ul id="area-hits" role="listbox" className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg border border-neutral-200 bg-white text-sm shadow-lg">
+        <ul id="area-hits" role="listbox" className="absolute z-10 mt-2 w-full overflow-hidden rounded-xl bg-white text-sm shadow-lg ring-1 ring-black/5">
           {hits.map((a, i) => {
             const parent = index?.get(parentOf(a.pcode));
             return (
@@ -43,7 +43,7 @@ export default function AreaSearch({ index, onPick }: { index: Map<string, AreaI
                 <button
                   onMouseEnter={() => setActive(i)}
                   onClick={() => pick(a)}
-                  className={`flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left ${i === active ? "bg-blue-50" : ""}`}
+                  className={`flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left ${i === active ? "bg-indigo-50" : ""}`}
                 >
                   <span>
                     {a.name_en}
