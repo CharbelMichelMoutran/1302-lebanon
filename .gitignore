@@ -1,0 +1,26 @@
+# Large local data, never committed
+data/
+runs/
+models/*
+!models/README.md
+*.pt
+*.MOV
+*.mp4
+*.zip
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node / Next.js
+node_modules/
+.next/
+.vercel/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store
