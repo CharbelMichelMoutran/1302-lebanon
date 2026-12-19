@@ -1,0 +1,13 @@
+# Run worker/build.sh (it stages a minimal source folder and submits this config).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "worker/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+# dedicated least-privilege build account: read the uploaded source, push the image, write logs
+serviceAccount: projects/${PROJECT_ID}/serviceAccounts/worker-build@${PROJECT_ID}.iam.gserviceaccount.com
+options:
+  logging: CLOUD_LOGGING_ONLY
+  dynamicSubstitutions: true  # lets _IMAGE use ${PROJECT_ID}
+substitutions:
+  _IMAGE: europe-west3-docker.pkg.dev/${PROJECT_ID}/worker/worker:latest
+timeout: 1800s
