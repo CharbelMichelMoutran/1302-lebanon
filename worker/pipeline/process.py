@@ -59,6 +59,9 @@ def _fix_dict(f) -> dict:
 def process_segment(db: Supabase, model, segment: dict, video: Path, gps: GpsLog,
                     imgsz: int = 1280, stride: int = 6, local_out: Optional[Path] = None,
                     crop_variants: tuple = ()) -> Result:
+    # Idempotent: Cloud Run retries a failed job, so first remove anything an earlier attempt
+    # wrote for this segment. Boards left without sightings delete themselves (SQL trigger).
+    db.delete("sightings", {"segment_id": segment["id"]})
     tracks, fw, fh = track.run_tracking(video, model, imgsz=imgsz, stride=stride)
     merge = track.merge_fragments(tracks, fw)
     summaries = [summarize(tr, gps, fw, fh) for tr in merge]

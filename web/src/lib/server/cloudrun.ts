@@ -17,7 +17,9 @@ function googleAuth() {
     subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
     token_url: "https://sts.googleapis.com/v1/token",
     service_account_impersonation_url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${process.env.GCP_SERVICE_ACCOUNT}:generateAccessToken`,
-    subject_token_supplier: { getSubjectToken: getVercelOidcToken },
+    // wrapped: google-auth passes its own context argument, which getVercelOidcToken would
+    // misread as options and request a token for the wrong audience
+    subject_token_supplier: { getSubjectToken: () => getVercelOidcToken() },
   })!;
 }
 
