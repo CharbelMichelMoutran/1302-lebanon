@@ -116,7 +116,9 @@ export default function BoardMap() {
 
   return (
     <div className="absolute inset-0">
-      <div ref={container} className="absolute inset-0" />
+      {/* inline size: maplibre-gl.css sets position: relative on the container, and plain CSS
+          beats Tailwind's layered classes, so a className here would collapse it to 0 px */}
+      <div ref={container} style={{ position: "absolute", inset: 0 }} />
       <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2 rounded-lg bg-white/95 px-3 py-2 text-sm shadow">
         <span className="font-medium">Last seen</span>
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded border px-1" aria-label="Last seen from" />
