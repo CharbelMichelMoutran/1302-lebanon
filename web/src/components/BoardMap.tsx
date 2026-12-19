@@ -16,7 +16,8 @@ import BoardPanel from "./BoardPanel";
 
 const STYLE = "https://tiles.openfreemap.org/styles/liberty";
 const LEBANON: [[number, number], [number, number]] = [[35.1, 33.05], [36.65, 34.7]];
-const MAX_BOUNDS: [[number, number], [number, number]] = [[34.6, 32.6], [37.2, 35.1]];
+const MAX_BOUNDS: [[number, number], [number, number]] = [[34.85, 32.85], [36.95, 34.9]];
+const MASK_COLOR = "#e9edf1";
 const LEVELS = [1, 2, 3] as const;
 // zoom band in which each level's areas are the clickable, coloured layer
 const BAND: Record<1 | 2 | 3, [number, number]> = { 1: [0, LEVEL_ZOOM[2]], 2: [LEVEL_ZOOM[2], LEVEL_ZOOM[3]], 3: [LEVEL_ZOOM[3], 24] };
@@ -131,16 +132,42 @@ export default function BoardMap() {
 
   useEffect(() => {
     loadIndex().then(setIndex).catch(console.error);
-    const m = new maplibregl.Map({ container: container.current!, style: STYLE, bounds: LEBANON, maxBounds: MAX_BOUNDS, fitBoundsOptions: { padding: 20 } });
+    const m = new maplibregl.Map({
+      container: container.current!, style: STYLE, bounds: LEBANON, maxBounds: MAX_BOUNDS, minZoom: 7.3,
+      fitBoundsOptions: { padding: 20 },
+    });
     map.current = m;
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    m.addControl(new maplibregl.GeolocateControl({}), "top-right");
+    m.addControl(new maplibregl.GeolocateControl({}), "bottom-right");
     m.addControl(new maplibregl.ScaleControl({}), "bottom-left");
     m.dragRotate.disable();
     m.touchZoomRotate.disableRotation();
 
+    // Trackpad navigation: two-finger swipe moves the map, pinch zooms. Browsers report a pinch
+    // as a wheel event with ctrlKey set, so that's how the two are told apart. The plain scroll
+    // wheel no longer zooms (the +/- buttons do), so scrolling past the map never zooms by accident.
+    m.scrollZoom.disable();
+    const canvas = m.getCanvasContainer();
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey) {
+        const r = canvas.getBoundingClientRect();
+        const around = m.unproject([e.clientX - r.left, e.clientY - r.top]);
+        m.zoomTo(m.getZoom() - e.deltaY * 0.012, { around, duration: 0 });
+      } else {
+        m.panBy([e.deltaX, e.deltaY], { duration: 0 });
+      }
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+
     m.on("load", () => {
       const firstLabel = m.getStyle().layers.find((l) => l.type === "symbol")?.id; // draw areas under base-map labels
+
+      // Mask: the world with Lebanon cut out, on top of the whole base map (labels included), so
+      // neighbouring countries and the sea disappear. Our own layers are added above it.
+      m.addSource("mask", { type: "geojson", data: "/areas/mask.geojson" });
+      m.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": MASK_COLOR, "fill-opacity": 1 } });
+      m.addSource("outline", { type: "geojson", data: "/areas/outline.geojson" });
+      m.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#0f172a", "line-width": 1.5 } });
 
       for (const lvl of LEVELS) {
         const [minzoom, maxzoom] = BAND[lvl];
@@ -236,6 +263,7 @@ export default function BoardMap() {
 
     return () => {
       supabase.removeChannel(channel);
+      canvas.removeEventListener("wheel", onWheel);
       m.remove();
     };
   }, [loadBoards, loadCounts, loadLevel, goToArea]);
@@ -261,13 +289,19 @@ export default function BoardMap() {
         </div>
       </div>
 
+      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-lg bg-white shadow">
+        <button onClick={() => map.current?.zoomIn()} className="h-11 w-11 text-2xl leading-none hover:bg-neutral-100" aria-label="Zoom in" title="Zoom in">+</button>
+        <div className="h-px bg-neutral-200" />
+        <button onClick={() => map.current?.zoomOut()} className="h-11 w-11 text-2xl leading-none hover:bg-neutral-100" aria-label="Zoom out" title="Zoom out">−</button>
+      </div>
+
       {selectedArea && index && (
         <AreaPanel area={selectedArea} index={index} onPickArea={goToArea} onPickBoard={openBoard} onClose={() => goToArea(null)} />
       )}
       {selectedBoard && <BoardPanel board={selectedBoard} onClose={() => setSelectedBoard(null)} />}
 
       <p className="pointer-events-none absolute bottom-8 left-1/2 hidden -translate-x-1/2 rounded bg-white/90 px-2 py-1 text-xs text-neutral-600 shadow lg:block">
-        Click an area to zoom in. Boundaries: OCHA / CDR (CC BY-IGO); municipalities shown as cadastral areas.
+        Two-finger swipe to move, pinch or +/− to zoom, click an area to open it. Boundaries: OCHA / CDR (CC BY-IGO); municipalities shown as cadastral areas.
       </p>
     </div>
   );

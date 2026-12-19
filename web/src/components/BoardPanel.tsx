@@ -29,7 +29,7 @@ export default function BoardPanel({ board, onClose }: { board: Board; onClose: 
   }, [board.id]);
 
   return (
-    <aside className="absolute inset-x-0 bottom-0 max-h-[70%] overflow-y-auto rounded-t-xl bg-white p-4 shadow-2xl sm:inset-y-3 sm:left-auto sm:right-3 sm:max-h-none sm:w-96 sm:rounded-xl">
+    <aside className="absolute inset-x-0 bottom-0 max-h-[70%] overflow-y-auto rounded-t-xl bg-white p-4 shadow-2xl sm:inset-y-3 sm:left-auto sm:right-16 sm:max-h-none sm:w-96 sm:rounded-xl">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="text-sm">
           <div>First seen <b>{fmt(board.first_seen)}</b></div>
