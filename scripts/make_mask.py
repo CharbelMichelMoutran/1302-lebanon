@@ -3,7 +3,8 @@ Lebanon shows (no neighbouring countries, sea labels or foreign towns).
 
 Input: Lebanon's outline from OCHA COD-AB (data/boundaries/raw/lbn_admin0.geojson, CC BY-IGO).
 Output: web/public/areas/mask.geojson (a world rectangle with Lebanon cut out as a hole) and
-web/public/areas/outline.geojson (the border line). The outline is simplified with
+web/public/areas/outline.geojson (the border line) and web/public/areas/lebanon.geojson (the
+country itself, tinted so it stands out from the faded surroundings). The outline is simplified with
 Douglas-Peucker (~30 m tolerance): 13,894 points are far more than a screen can show.
 
 Usage: python3 scripts/make_mask.py
@@ -53,6 +54,8 @@ def main():
     world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]
     mask = {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [world] + rings}}
     outline = {"type": "Feature", "properties": {}, "geometry": {"type": "MultiLineString", "coordinates": rings}}
+    land = {"type": "Feature", "properties": {}, "geometry": {"type": "MultiPolygon", "coordinates": [[r] for r in rings]}}
+    (OUT / "lebanon.geojson").write_text(json.dumps(land, separators=(",", ":")))
     (OUT / "mask.geojson").write_text(json.dumps(mask, separators=(",", ":")))
     (OUT / "outline.geojson").write_text(json.dumps(outline, separators=(",", ":")))
     print(f"{sum(len(r) for r in rings)} points (from {sum(len(p[0]) for p in geom['coordinates'])})")

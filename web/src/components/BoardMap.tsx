@@ -170,11 +170,14 @@ export default function BoardMap() {
       // neighbouring countries and the sea disappear. Our own layers are added above it.
       // Faded rather than opaque, so neighbours read as faint context; a blurred line under the
       // border acts as a drop shadow that lifts the country off the page.
+      // Lebanon gets a warm tint (under the base-map labels); the outside a cool, dull grey.
+      m.addSource("lebanon", { type: "geojson", data: "/areas/lebanon.geojson" });
+      m.addLayer({ id: "lebanon-tint", type: "fill", source: "lebanon", paint: { "fill-color": "#fde9c8", "fill-opacity": 0.45 } }, firstLabel);
       m.addSource("mask", { type: "geojson", data: "/areas/mask.geojson" });
-      m.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#ffffff", "fill-opacity": 0.86 } });
+      m.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#eef2f6", "fill-opacity": 0.92 } });
       m.addSource("outline", { type: "geojson", data: "/areas/outline.geojson" });
-      m.addLayer({ id: "outline-shadow", type: "line", source: "outline", paint: { "line-color": "#0f172a", "line-opacity": 0.12, "line-width": 14, "line-blur": 12 } });
-      m.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#475569", "line-width": 1.2 } });
+      m.addLayer({ id: "outline-shadow", type: "line", source: "outline", paint: { "line-color": "#0f172a", "line-opacity": 0.2, "line-width": 18, "line-blur": 14 } });
+      m.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#334155", "line-width": 1.5 } });
 
       for (const lvl of LEVELS) {
         const [minzoom, maxzoom] = BAND[lvl];
