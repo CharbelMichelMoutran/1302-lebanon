@@ -17,13 +17,30 @@ export type Board = {
   first_seen: string;
   last_seen: string;
   sighting_count: number;
-  status: "active" | "possibly_removed" | "possible_duplicate";
+  status: "active" | "possible_duplicate";
   cover_crop_path: string | null;
+  // stage 2: Astra's description of the newest classified sighting, and the map colour
+  attributes: Attributes | null;
+  verdict: "violation" | "clear" | "pending";
+  articles: string[]; // open flags, e.g. "1302 Art. 4-4"
 };
+
+// Fixed choices defined in worker/pipeline/attributes.py; reason is one free sentence.
+export type Attributes = Record<string, string> & { reason?: string };
 
 export type Sighting = {
   id: string;
   seen_at: string;
   crop_path: string | null;
   frame_paths: string[] | null;
+  crop_box: [number, number, number, number] | null; // box inside the crop, as fractions
+  attributes: Attributes | null;
+};
+
+export type Flag = { article: string; status: string; details: { reason: string; tag?: "political" | "religious" | null } | null };
+
+export const VERDICT_COLOR: Record<Board["verdict"], string> = {
+  violation: "#d92d20", // red: possible violation, needs review
+  clear: "#2563eb",     // blue: no violation found in the articles we can check
+  pending: "#9aa4ae",   // grey: not classified yet
 };

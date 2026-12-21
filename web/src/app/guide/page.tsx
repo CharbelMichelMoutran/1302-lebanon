@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export const metadata = { title: "How to film" };
+export const metadata = { title: "How to film · 1302" };
 
 const STEPS: [string, string][] = [
   ["Open the link in Safari or Chrome", "Not inside WhatsApp or Instagram. Tap ⋯ and choose “Open in browser”."],
@@ -14,20 +14,34 @@ const STEPS: [string, string][] = [
 
 export default function Guide() {
   return (
-    <div className="mx-auto max-w-xl overflow-y-auto p-6">
-      <h1 className="mb-4 text-xl font-semibold">How to film a drive</h1>
-      <ol className="space-y-4">
-        {STEPS.map(([title, body], i) => (
-          <li key={title} className="flex gap-3">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-700 text-sm font-bold text-white">{i + 1}</span>
-            <div>
-              <h2 className="font-medium">{title}</h2>
-              <p className="text-neutral-700">{body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <Link href="/record" className="mt-6 block rounded-xl bg-blue-700 py-4 text-center text-lg font-semibold text-white">Start recording</Link>
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-2xl px-5 pb-16 pt-10 sm:px-8 sm:pt-16">
+        <p className="text-xs text-muted">How to film · 7 steps</p>
+        <h1 className="mt-3 font-display text-5xl leading-[0.95] tracking-tight sm:text-6xl">
+          Film a drive, <em>map every board.</em>
+        </h1>
+        <p className="mt-5 max-w-lg text-muted">
+          Your phone records the road and its GPS. We find each roadside display, put it on the map and
+          check it against Decree 1302.
+        </p>
+
+        <ol className="mt-10 divide-y divide-line border-y border-line">
+          {STEPS.map(([title, body], i) => (
+            <li key={title} className="grid grid-cols-[3rem_1fr] gap-x-2 py-5">
+              <span className="font-display text-3xl leading-none text-muted tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+              <div>
+                <h2 className="font-medium">{title}</h2>
+                <p className="mt-1 text-muted">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-10 flex flex-wrap items-center gap-3">
+          <Link href="/record" className="btn px-5 py-3">Start recording <span aria-hidden className="font-sans text-sm">→</span></Link>
+          <Link href="/map" className="btn-outline px-5 py-3">See the map</Link>
+        </div>
+      </div>
     </div>
   );
 }

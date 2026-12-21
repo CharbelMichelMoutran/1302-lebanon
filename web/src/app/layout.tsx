@@ -1,14 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
-import Link from "next/link";
+import { Geist, Instrument_Serif } from "next/font/google";
+import SiteNav from "@/components/SiteNav";
 import "./globals.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+const serif = Instrument_Serif({ variable: "--font-instrument-serif", subsets: ["latin"], weight: "400", style: ["normal", "italic"] });
 
 export const metadata: Metadata = {
-  title: "Roadside Displays Lebanon",
-  description: "A map of roadside displays, built from drives filmed with a phone.",
+  title: "1302 · Roadside displays in Lebanon",
+  description: "A first-pass audit of roadside displays against Decree 1302, built from drives filmed with a phone.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
@@ -16,15 +17,8 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${geist.variable} antialiased flex h-dvh flex-col`}>
-        <header className="flex items-center gap-4 border-b border-neutral-200 bg-white px-4 py-2 text-sm">
-          <Link href="/" className="font-semibold">Roadside Displays</Link>
-          <nav className="ml-auto flex gap-4">
-            <Link href="/">Map</Link>
-            <Link href="/record">Record</Link>
-            <Link href="/guide">How to film</Link>
-          </nav>
-        </header>
+      <body className={`${geist.variable} ${serif.variable} antialiased flex h-dvh flex-col`}>
+        <SiteNav />
         <main className="relative min-h-0 flex-1">{children}</main>
       </body>
     </html>

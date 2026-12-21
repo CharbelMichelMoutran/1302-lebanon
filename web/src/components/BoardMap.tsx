@@ -7,20 +7,23 @@
 // MapLibre needs the browser (WebGL, window), so this component is loaded with ssr: false.
 
 import maplibregl, { GeoJSONSource, Map as MlMap, MapMouseEvent } from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AreaIndex, LEVEL_ZOOM, loadIndex } from "@/lib/areas";
-import { Board, supabase } from "@/lib/supabase";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AreaIndex, LEVEL_ZOOM, loadIndex, search } from "@/lib/areas";
+import { Filter, matches } from "@/lib/search";
+import { Board, VERDICT_COLOR, supabase } from "@/lib/supabase";
 import AreaPanel from "./AreaPanel";
 import AreaSearch from "./AreaSearch";
+import AskBar, { SearchIcon } from "./AskBar";
 import BoardPanel from "./BoardPanel";
+import DateFilter from "./DateFilter";
 
 // Positron: OpenFreeMap's minimal light style, made for putting data on top of it
 const STYLE = "https://tiles.openfreemap.org/styles/positron";
 const LEBANON: [[number, number], [number, number]] = [[35.1, 33.05], [36.65, 34.7]];
 const MAX_BOUNDS: [[number, number], [number, number]] = [[34.85, 32.85], [36.95, 34.9]];
-// one calm colour family for density; red is reserved for the board points ("look here")
+// one calm navy-grey family for density; red and blue are reserved for the board verdicts
 const DENSITY: maplibregl.ExpressionSpecification = [
-  "step", ["coalesce", ["get", "boards"], 0], "rgba(255,255,255,0)", 1, "#e0e7ff", 5, "#a5b4fc", 20, "#6366f1", 100, "#3730a3",
+  "step", ["coalesce", ["get", "boards"], 0], "rgba(255,255,255,0)", 1, "#e4e9ef", 5, "#c3ccd8", 20, "#8796ab", 100, "#3d4f68",
 ];
 const LEVELS = [1, 2, 3] as const;
 // zoom band in which each level's areas are the clickable, coloured layer
@@ -34,7 +37,7 @@ function boardsGeoJSON(boards: Board[]): GeoJSON.FeatureCollection {
     features: boards.map((b) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [b.lon, b.lat] },
-      properties: { id: b.id, status: b.status },
+      properties: { id: b.id, status: b.status, verdict: b.verdict },
     })),
   };
 }
@@ -54,13 +57,19 @@ export default function BoardMap() {
   const [zoom, setZoom] = useState(0);
   const [selectedBoard, setSelectedBoard] = useState<Board | null>(null);
   const [selectedArea, setSelectedArea] = useState<AreaIndex | null>(null);
-  // last-seen date range filter on the points ("" = no bound). TODO: AI filters (structure type, content, flags)
+  // last-seen date range filter on the points ("" = no bound), applied in SQL
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const filter = useRef({ from, to });
   filter.current = { from, to };
   const boardsRef = useRef<Board[]>([]);
   boardsRef.current = boards;
+  // AI search filter (structure, mount, content, verdict, articles...), applied to the loaded boards
+  const [ask, setAsk] = useState<Filter | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const shown = useMemo(() => (ask ? boards.filter((b) => matches(b, ask)) : boards), [boards, ask]);
   const indexRef = useRef(index);
   indexRef.current = index;
 
@@ -77,7 +86,6 @@ export default function BoardMap() {
     });
     if (error) return console.error(error);
     setBoards(data as Board[]);
-    (m.getSource("boards") as GeoJSONSource | undefined)?.setData(boardsGeoJSON(data as Board[]));
   }, []);
 
   // Board counts per area are baked into each area's properties, so labels can show them.
@@ -139,8 +147,10 @@ export default function BoardMap() {
     const m = new maplibregl.Map({
       container: container.current!, style: STYLE, bounds: LEBANON, maxBounds: MAX_BOUNDS, minZoom: 7.3,
       fitBoundsOptions: { padding: 20 },
+      attributionControl: { compact: true, customAttribution: "Boundaries © OCHA / CDR (CC BY-IGO)" },
     });
     map.current = m;
+    m.once("load", () => container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"));
     m.addControl(new maplibregl.GeolocateControl({}), "bottom-right");
     m.addControl(new maplibregl.ScaleControl({}), "bottom-left");
     m.dragRotate.disable();
@@ -166,18 +176,28 @@ export default function BoardMap() {
     m.on("load", () => {
       const firstLabel = m.getStyle().layers.find((l) => l.type === "symbol")?.id; // draw areas under base-map labels
 
+      // Base map recoloured to the site palette: cool grey-blue land, pale blue sea, white roads.
+      const restyle: [RegExp, string, string][] = [
+        [/^background$/, "background-color", "#edf1f5"],
+        [/^water$/, "fill-color", "#d6e1ec"],
+        [/^(park|landcover_wood|landuse_residential)$/, "fill-color", "#e6ebf0"],
+        [/^building$/, "fill-color", "#e1e6ec"],
+        [/^highway_.*_casing$/, "line-color", "#dfe4ea"],
+        [/^highway_(minor|path|.*_inner|.*_subtle)$/, "line-color", "#ffffff"],
+        [/^waterway$/, "line-color", "#d6e1ec"],
+      ];
+      for (const l of m.getStyle().layers) {
+        const hit = restyle.find(([re]) => re.test(l.id));
+        if (hit) m.setPaintProperty(l.id, hit[1], hit[2]);
+      }
+
       // Mask: the world with Lebanon cut out, on top of the whole base map (labels included), so
-      // neighbouring countries and the sea disappear. Our own layers are added above it.
-      // Faded rather than opaque, so neighbours read as faint context; a blurred line under the
-      // border acts as a drop shadow that lifts the country off the page.
-      // Lebanon gets a warm tint (under the base-map labels); the outside a cool, dull grey.
-      m.addSource("lebanon", { type: "geojson", data: "/areas/lebanon.geojson" });
-      m.addLayer({ id: "lebanon-tint", type: "fill", source: "lebanon", paint: { "fill-color": "#fde9c8", "fill-opacity": 0.45 } }, firstLabel);
+      // neighbouring countries and the sea fade to near-white and Lebanon stands out. Our own
+      // layers are added above it. A thin navy-grey line marks the border.
       m.addSource("mask", { type: "geojson", data: "/areas/mask.geojson" });
-      m.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#eef2f6", "fill-opacity": 0.92 } });
+      m.addLayer({ id: "mask", type: "fill", source: "mask", paint: { "fill-color": "#ffffff", "fill-opacity": 0.8 } });
       m.addSource("outline", { type: "geojson", data: "/areas/outline.geojson" });
-      m.addLayer({ id: "outline-shadow", type: "line", source: "outline", paint: { "line-color": "#0f172a", "line-opacity": 0.2, "line-width": 18, "line-blur": 14 } });
-      m.addLayer({ id: "outline", type: "line", source: "outline", paint: { "line-color": "#334155", "line-width": 1.5 } });
+      m.addLayer({ id: "outline", type: "line", source: "outline", layout: { "line-join": "round" }, paint: { "line-color": "#8796ab", "line-width": 1 } });
 
       for (const lvl of LEVELS) {
         const [minzoom, maxzoom] = BAND[lvl];
@@ -187,7 +207,7 @@ export default function BoardMap() {
             id: `area${lvl}-fill`, type: "fill", source: `area${lvl}`, minzoom, maxzoom,
             paint: {
               "fill-color": DENSITY,
-              "fill-opacity": 0.65,
+              "fill-opacity": 0.55,
             },
           }, firstLabel);
         } else {
@@ -198,24 +218,23 @@ export default function BoardMap() {
           id: `area${lvl}-line`, type: "line", source: `area${lvl}`, minzoom,
           maxzoom: lvl === 1 ? LEVEL_ZOOM[3] : 24,
           // thin white seams between areas, like consumer maps; only the selection is coloured
-          paint: { "line-color": "#ffffff", "line-width": lvl === 1 ? 2.2 : lvl === 2 ? 1.4 : 1 },
+          paint: { "line-color": "#c9d1db", "line-width": lvl === 1 ? 2.2 : lvl === 2 ? 1.4 : 1 },
         });
         m.addLayer({
           id: `area${lvl}-label`, type: "symbol", source: `area${lvl}`, minzoom: lvl === 3 ? 12 : minzoom, maxzoom,
           layout: { "text-field": countLabel, "text-size": lvl === 1 ? 13 : 12, "text-font": ["Noto Sans Regular"], "text-max-width": 8, "text-line-height": 1.3 },
-          paint: { "text-color": "#334155", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.5 },
+          paint: { "text-color": "#2b3a4d", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.5 },
         });
       }
       m.addSource("selected", { type: "geojson", data: EMPTY });
-      m.addLayer({ id: "selected-line", type: "line", source: "selected", paint: { "line-color": "#4f46e5", "line-width": 2.5 } });
+      m.addLayer({ id: "selected-line", type: "line", source: "selected", paint: { "line-color": "#0c1a2b", "line-width": 2.5 } });
 
       m.addSource("boards", { type: "geojson", data: EMPTY, cluster: true, clusterRadius: 40, clusterMaxZoom: 15 });
       m.addLayer({
         id: "clusters", type: "circle", source: "boards", filter: ["has", "point_count"], minzoom: POINTS_MINZOOM,
         paint: {
-          "circle-color": "#1e293b", "circle-opacity": 0.9,
-          "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 50, 24],
-          "circle-stroke-width": 2, "circle-stroke-color": "#fff",
+          "circle-color": "#0c1a2b",
+          "circle-radius": ["step", ["get", "point_count"], 13, 10, 16, 50, 21],
         },
       });
       m.addLayer({
@@ -227,8 +246,10 @@ export default function BoardMap() {
         id: "points", type: "circle", source: "boards", filter: ["!", ["has", "point_count"]], minzoom: POINTS_MINZOOM,
         paint: {
           "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 5, 16, 9],
-          "circle-color": ["match", ["get", "status"], "possibly_removed", "#9ca3af", "possible_duplicate", "#f59e0b", "#dc2626"],
-          "circle-stroke-width": 2, "circle-stroke-color": "#fff",
+          // fill = Decree 1302 verdict; ring = matching status (amber: possible duplicate)
+          "circle-color": ["match", ["get", "verdict"], "violation", VERDICT_COLOR.violation, "clear", VERDICT_COLOR.clear, VERDICT_COLOR.pending],
+          "circle-stroke-width": ["case", ["==", ["get", "status"], "possible_duplicate"], 3, 2],
+          "circle-stroke-color": ["case", ["==", ["get", "status"], "possible_duplicate"], "#f59e0b", "#fff"],
         },
       });
 
@@ -270,6 +291,8 @@ export default function BoardMap() {
     const channel = supabase
       .channel("boards")
       .on("postgres_changes", { event: "*", schema: "public", table: "boards" }, () => (loadBoards(), loadCounts()))
+      // flags are written just after the sighting: refresh colours when they land
+      .on("postgres_changes", { event: "*", schema: "public", table: "flags" }, () => loadBoards())
       .subscribe();
 
     return () => {
@@ -283,30 +306,53 @@ export default function BoardMap() {
     loadBoards();
   }, [from, to, loadBoards]);
 
+  // points layer = loaded boards that pass the AI filter
+  useEffect(() => {
+    (map.current?.getSource("boards") as GeoJSONSource | undefined)?.setData(boardsGeoJSON(shown));
+  }, [shown]);
+
+  // a place named in the search ("...in Jounieh") opens that area
+  const applyAsk = useCallback((f: Filter | null) => {
+    setAsk(f);
+    const hit = f?.area && indexRef.current ? search(indexRef.current, f.area)[0] : undefined;
+    if (hit) goToArea(hit);
+  }, [goToArea]);
+
   return (
     <div className="absolute inset-0">
       {/* inline size: maplibre-gl.css sets position: relative on the container, and plain CSS
           beats Tailwind's layered classes, so a className here would collapse it to 0 px */}
       <div ref={container} style={{ position: "absolute", inset: 0 }} />
 
-      {/* one floating card for search + filter; same radius, shadow and ring as every other control */}
-      <div className={`absolute right-16 top-3 ${selectedArea ? "left-3 sm:left-[408px]" : "left-3"}`}>
-        <div className="flex max-w-2xl flex-col divide-y divide-neutral-100 rounded-xl bg-white shadow-md ring-1 ring-black/5 sm:flex-row sm:items-center sm:divide-x sm:divide-y-0">
-          <AreaSearch index={index} onPick={goToArea} />
-          <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 text-sm text-neutral-600">
-            <span className="text-neutral-500">Last seen</span>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="rounded-md bg-neutral-50 px-1.5 py-0.5 text-neutral-800" aria-label="Last seen from" />
-            <span className="text-neutral-400">–</span>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="rounded-md bg-neutral-50 px-1.5 py-0.5 text-neutral-800" aria-label="Last seen to" />
-            {zoom >= POINTS_MINZOOM && <span className="ml-1 text-xs text-neutral-400">{boards.length} in view</span>}
-          </div>
+      {/* one slim bar: "Search the map" (opens the plain-words search), place search, last-seen range.
+          It stays clear of the area panel (left) and, on wide screens, the board panel (right). */}
+      <div className={`absolute right-16 top-3 ${selectedArea ? "left-3 sm:left-[408px]" : "left-3"} ${selectedBoard ? "xl:right-[460px]" : ""}`}>
+        <div className="card max-w-[44rem]">
+          {askOpen ? (
+            <AskBar onFilter={applyAsk} onClose={() => setAskOpen(false)} />
+          ) : (
+            <div className="flex items-center divide-x divide-line">
+              <button onClick={() => setAskOpen(true)} className="flex h-11 shrink-0 items-center gap-2 px-3.5 font-display text-[1.1rem] hover:bg-wash" aria-label="Search the map">
+                <SearchIcon /><span className="hidden sm:inline">Search the map</span>
+              </button>
+              <div className="min-w-0 flex-1"><AreaSearch index={index} onPick={goToArea} /></div>
+              <DateFilter from={from} to={to} onChange={(f, t) => (setFrom(f), setTo(t))} />
+            </div>
+          )}
         </div>
+        {ask && (
+          <div className="card mt-1.5 inline-flex max-w-full items-center gap-3 py-1.5 pl-3 pr-1.5 text-sm">
+            <span className="truncate"><span className="text-muted">Showing </span>{ask.summary || "filtered boards"}</span>
+            {zoom >= POINTS_MINZOOM && <span className="shrink-0 text-xs text-muted tabular-nums">{shown.length} in view</span>}
+            <button onClick={() => applyAsk(null)} className="shrink-0 rounded-[3px] px-2 py-0.5 text-muted hover:bg-wash hover:text-ink">Clear</button>
+          </div>
+        )}
       </div>
 
-      <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-black/5">
-        <button onClick={() => map.current?.zoomIn()} className="h-11 w-11 text-xl leading-none text-neutral-700 hover:bg-neutral-50" aria-label="Zoom in" title="Zoom in">+</button>
-        <div className="mx-2 h-px bg-neutral-100" />
-        <button onClick={() => map.current?.zoomOut()} className="h-11 w-11 text-xl leading-none text-neutral-700 hover:bg-neutral-50" aria-label="Zoom out" title="Zoom out">−</button>
+      <div className="card absolute right-3 top-3 flex flex-col overflow-hidden">
+        <button onClick={() => map.current?.zoomIn()} className="h-11 w-11 text-xl leading-none hover:bg-wash" aria-label="Zoom in" title="Zoom in">+</button>
+        <div className="mx-2 h-px bg-line" />
+        <button onClick={() => map.current?.zoomOut()} className="h-11 w-11 text-xl leading-none hover:bg-wash" aria-label="Zoom out" title="Zoom out">−</button>
       </div>
 
       {selectedArea && index && (
@@ -314,8 +360,18 @@ export default function BoardMap() {
       )}
       {selectedBoard && <BoardPanel board={selectedBoard} onClose={() => setSelectedBoard(null)} />}
 
-      <p className="pointer-events-none absolute bottom-8 left-1/2 hidden -translate-x-1/2 rounded-full bg-white/80 px-3 py-1 text-xs text-neutral-500 lg:block">
-        Two-finger swipe to move, pinch or +/− to zoom, click an area to open it. Boundaries: OCHA / CDR (CC BY-IGO); municipalities shown as cadastral areas.
+      {zoom >= POINTS_MINZOOM && !selectedArea && !selectedBoard && (
+        <div className="card absolute bottom-10 left-3 space-y-1 px-3 py-2 text-xs">
+          {([["violation", "Possible violation"], ["clear", "Nothing found"], ["pending", "Not classified yet"]] as const).map(([v, t]) => (
+            <div key={v} className="flex items-center gap-2">
+              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: VERDICT_COLOR[v] }} />{t}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <p className="pointer-events-none absolute bottom-8 left-1/2 hidden -translate-x-1/2 whitespace-nowrap rounded-[3px] bg-white/85 px-3 py-1 text-xs text-muted lg:block">
+        Two-finger swipe to move · pinch or +/− to zoom · click an area to open it
       </p>
     </div>
   );

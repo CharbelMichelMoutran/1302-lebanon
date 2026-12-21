@@ -93,27 +93,27 @@ export default function PermissionSetup({ onReady }: { onReady: (camera: MediaSt
   if (cam === "blocked") return <Fix title="Camera is blocked for this site" steps={fix("camera")} onRetry={retry} />;
   if (cam === "off") {
     return (
-      <div className="space-y-3 rounded-xl bg-amber-50 p-4 text-amber-900">
+      <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-100">
         <p>The camera couldn&apos;t start. Close other apps that use the camera, then try again.</p>
         <Big onClick={retry}>Try again</Big>
       </div>
     );
   }
   return (
-    <div className="rounded-xl bg-indigo-50 p-4 text-indigo-950">
+    <div className="rounded-lg bg-wash p-4 ring-1 ring-line">
       <p className="text-lg font-medium">Tap “Allow” on the popups</p>
-      <p className="mt-1 text-sm">{loc === "asking" ? "First location, to put boards on the map…" : "Now the camera, to film the road…"}</p>
+      <p className="mt-1 text-sm text-muted">{loc === "asking" ? "First location, to put boards on the map…" : "Now the camera, to film the road…"}</p>
     </div>
   );
 }
 
 function Big({ children, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button {...p} className="w-full rounded-xl bg-indigo-600 py-3.5 text-base font-semibold text-white">{children}</button>;
+  return <button {...p} className="btn w-full py-3.5">{children}</button>;
 }
 
 function Fix({ title, steps, onRetry }: { title: string; steps: string[]; onRetry: () => void }) {
   return (
-    <div className="space-y-3 rounded-xl bg-amber-50 p-4 text-amber-900">
+    <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-100">
       <p className="font-medium">{title}. The phone won&apos;t show the popup again until this is fixed:</p>
       <ol className="list-decimal space-y-2 pl-5 text-sm">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
       <Big onClick={onRetry}>I did it, try again</Big>
