@@ -2,6 +2,8 @@
 
 **Film a drive with a phone. 1302 finds every roadside display, puts it on a map, and flags the ones that may break Lebanon's outdoor-advertising decree, for a person to review.**
 
+[![CI](https://github.com/CharbelMichelMoutran/1302-lebanon/actions/workflows/ci.yml/badge.svg)](https://github.com/CharbelMichelMoutran/1302-lebanon/actions/workflows/ci.yml)
+
 **Live site: [lebanon-roadside-displays.vercel.app](https://lebanon-roadside-displays.vercel.app)** · Python · PyTorch / YOLO · Postgres + PostGIS (Supabase) · Next.js + MapLibre · Docker on Cloud Run
 
 ![1302 landing page](docs/images/landing.jpg)
@@ -164,7 +166,7 @@ Only articles I could cite from the official text are implemented (sources in [`
 | **Tailwind CSS v4** | Styling |
 | **tus (resumable uploads)** | Upload over flaky mobile connections |
 | **Vercel** | Hosting (HTTPS is required for camera and GPS) |
-| **pytest** | 61 tests: triangulation, matching, removal rule, track merging, orientation, Decree 1302 rules |
+| **pytest + GitHub Actions** | 61 tests, run on every push with lint and type checks: triangulation, matching, removal rule, track merging, orientation, Decree 1302 rules |
 | **Claude Code** | AI coding agent used to build the project |
 
 ## Repository layout
