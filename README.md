@@ -165,24 +165,7 @@ Only articles I could cite from the official text are implemented (sources in [`
 | **tus (resumable uploads)** | Upload over flaky mobile connections |
 | **Vercel** | Hosting (HTTPS is required for camera and GPS) |
 | **pytest** | 61 tests: triangulation, matching, removal rule, track merging, orientation, Decree 1302 rules |
-| **Claude Code** | AI coding agent (see below) |
-
-## How I worked with Claude Code
-
-I built this with **Claude Code** as my coding agent, and I want to be clear about the split.
-
-**What Claude Code did:** wrote nearly all of the code (worker, SQL migrations, website, scripts and tests), ran the experiments, and explained each design option so I could choose.
-
-**What I did:**
-- **Scope and product decisions.** For example: one detector class instead of many, global assignment instead of nearest neighbour, "the newest drive is the truth", and the website as the only capture method.
-- **Every label by hand.** I drew the test set and the drive frames myself. When Claude tried labeling some frames by eye, I judged them not good enough and redrew them.
-- **The real-world work.** I filmed the drives in Lebanon, read the decree, and talked to the people who would use the tool.
-- **Review against reality.** I checked outputs by looking at real crops and the map, not only at metrics. That is how I found the sideways crops, the duplicate boards in traffic, and boards from the same drive being marked as removed.
-
-**How we worked:**
-- I kept a running project spec, with decisions, open questions and status, that the agent read at the start of every session.
-- Work went in small steps, each one tested before the next began.
-- I delegated the code. I kept the judgment calls: what counts as a display, what to flag, and when a result is good enough.
+| **Claude Code** | AI coding agent used to build the project |
 
 ## Repository layout
 
