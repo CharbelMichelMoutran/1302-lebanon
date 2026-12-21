@@ -48,6 +48,10 @@ class Match:
     board: Optional[int]   # index into boards, None = new board
     cost: float
     ambiguous: bool
+    # next-best board (runner-up for a match, nearest for a new board) and its cost: a close call
+    # the vision model can settle by comparing photos (process.py, tiebreak)
+    alt: Optional[int] = None
+    alt_cost: float = BIG
 
 
 def to_xy(lat, lon, lat0, lon0):
@@ -117,10 +121,47 @@ def match(news: list[Obs], boards: list[Obs]) -> list[Match]:
     out = []
     for i in range(len(news)):
         if i not in pairs:
-            out.append(Match(None, float(c[i].min()), False))
+            k = int(np.argmin(c[i]))
+            out.append(Match(None, float(c[i, k]), False, k, float(c[i, k])))
             continue
         j = pairs[i]
-        others = np.delete(c[i], j)
-        second = float(others.min()) if others.size else BIG
-        out.append(Match(j, float(c[i, j]), second - c[i, j] < AMBIGUOUS_MARGIN))
+        row = c[i].copy()
+        row[j] = np.inf
+        k = int(np.argmin(row)) if row.size > 1 else None
+        second = float(row[k]) if k is not None else BIG
+        out.append(Match(j, float(c[i, j]), second - c[i, j] < AMBIGUOUS_MARGIN, k, second))
+    return out
+
+
+NEAR_MISS = 1.0  # unmatched, but the nearest board costs at most MAX_COST + this: worth a photo check
+
+
+def resolve_close_calls(matches: dict[int, Match], ask) -> dict[int, Match]:
+    """Settle close calls by comparing photos. ask(i, j) -> "yes" | "no" | "unsure" (or None on
+    error) answers "is new track i the same structure as board j?"; only close calls are asked.
+
+    - ambiguous match: yes -> keep it (no longer ambiguous); no -> try the runner-up, else new
+      board; unsure -> keep it flagged ambiguous (a human reviews).
+    - near miss (new board, but a board just over the cost limit): yes -> match it. This catches
+      duplicates caused by GPS error.
+    Stays one-to-one: a board already taken by another track is never offered again.
+    """
+    out = dict(matches)
+    used = {m.board for m in matches.values() if m.board is not None}
+    for i, m in matches.items():
+        if m.board is not None and m.ambiguous:
+            answer = ask(i, m.board)
+            if answer == "yes":
+                out[i] = Match(m.board, m.cost, False, m.alt, m.alt_cost)
+            elif answer == "no":
+                used.discard(m.board)
+                if m.alt is not None and m.alt_cost <= MAX_COST and m.alt not in used and ask(i, m.alt) == "yes":
+                    out[i] = Match(m.alt, m.alt_cost, False)
+                    used.add(m.alt)
+                else:
+                    out[i] = Match(None, m.cost, False)
+        elif (m.board is None and m.alt is not None and m.alt_cost <= MAX_COST + NEAR_MISS
+              and m.alt not in used and ask(i, m.alt) == "yes"):
+            out[i] = Match(m.alt, m.alt_cost, False)
+            used.add(m.alt)
     return out

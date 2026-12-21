@@ -1,0 +1,107 @@
+{
+ "attributes": {
+  "structure": {
+   "question": "What kind of structure is it?",
+   "choices": {
+    "unipole": "One thick pole with a large panel high up",
+    "ground_billboard": "Board on legs or a short frame, eye level to mid height",
+    "building_bridge_board": "Mounted on a rooftop, wall or bridge",
+    "mini_pole_sign": "Small freestanding sign on its own thin pole",
+    "attached_display": "Poster, panel or flag strapped to a pole, tree or traffic sign",
+    "banner": "Fabric strung between poles or across the road",
+    "bare_structure": "Frame or pole with no panel",
+    "traffic_sign": "An official traffic or direction sign",
+    "not_a_display": "Not a display at all (false detection)"
+   }
+  },
+  "mounted_on": {
+   "question": "What is the display attached to?",
+   "choices": {
+    "own_support": "Its own pole, legs or frame",
+    "utility_pole": "A lighting, electricity or phone pole",
+    "tree": "A tree",
+    "traffic_sign": "A traffic sign or its pole",
+    "building_or_bridge": "A building, wall, rooftop or bridge",
+    "other": "Something else",
+    "unsure": "Can't tell from the photo"
+   }
+  },
+  "content": {
+   "question": "What does it show?",
+   "choices": {
+    "commercial_ad": "Advertises a product, service or business elsewhere",
+    "own_premises": "Name of the shop or station it stands at",
+    "political": "Political party, candidate or slogan",
+    "religious": "Religious content",
+    "official_notice": "Government or municipal notice",
+    "empty": "Empty, blank or 'for rent'",
+    "unreadable": "Too far or blurry to tell"
+   }
+  },
+  "condition": {
+   "question": "What condition is it in?",
+   "choices": {
+    "intact": "Looks intact",
+    "damaged": "Torn, broken or rusted",
+    "leaning": "Tilted or leaning",
+    "unsure": "Can't tell"
+   }
+  },
+  "location": {
+   "question": "Where does the display stand?",
+   "choices": {
+    "above_bridge": "On or above a bridge",
+    "tunnel_entrance": "At a tunnel entrance or exit",
+    "in_roundabout": "Inside a roundabout",
+    "over_road": "Hanging above the road itself",
+    "roadside": "Beside the road, none of the above",
+    "unsure": "Can't tell"
+   }
+  },
+  "blocks_sign": {
+   "question": "Does it block the view of a traffic sign?",
+   "choices": {
+    "yes": "Yes",
+    "no": "No",
+    "unsure": "Can't tell"
+   }
+  },
+  "owner_label": {
+   "question": "Is an owner name or licence number visible on it?",
+   "choices": {
+    "visible": "Yes",
+    "not_visible": "No, clearly absent",
+    "unsure": "Too small or far to tell"
+   }
+  },
+  "digital": {
+   "question": "Is it an LED or electronic screen?",
+   "choices": {
+    "yes": "Yes",
+    "no": "No",
+    "unsure": "Can't tell"
+   }
+  }
+ },
+ "articles": [
+  "1302 Art. 4-4",
+  "1302 Art. 4-5",
+  "1302 Art. 4-7",
+  "1302 Art. 4-9",
+  "Traffic Law 243 Art. 53-2",
+  "1302 Art. 13",
+  "1302 Art. 15-2",
+  "1302 Art. 15-1/15-2",
+  "1302 Art. 15-6"
+ ],
+ "not_checkable": {
+  "1302 Art. 7": "Permit: needs the municipality's permit records.",
+  "1302 Art. 6": "Size category: the size table is an annex that is not online.",
+  "1302 Art. 2-14": "Setback from the asphalt: phone GPS is not precise enough.",
+  "1302 Art. 2-15": "Spacing and island width: needs precise positions (not built yet).",
+  "1302 Art. 4-7 (10 m)": "Within 10 m of a traffic sign: needs precise positions.",
+  "1302 Art. 4-9 (50 m)": "Within 50 m of intersections and bends: needs road data (not built yet).",
+  "1302 Art. 4 (other)": "Distance to places of worship, cemeteries, sea, archaeological sites: not built yet.",
+  "1302 Art. 5": "LED brightness and timing: can't be measured from a video."
+ }
+}

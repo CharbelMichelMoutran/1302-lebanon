@@ -54,3 +54,57 @@ def test_close_call_is_flagged_ambiguous():
     boards = [at(0), at(1)]
     m = match([at(0.5)], boards)[0]
     assert m.board is not None and m.ambiguous
+
+
+# --- photo tiebreak for close calls ---
+from worker.pipeline.matching import MAX_COST, Match, resolve_close_calls  # noqa: E402
+
+
+def _ask(answers):
+    calls = []
+
+    def ask(i, j):
+        calls.append((i, j))
+        return answers.get((i, j), "unsure")
+    return ask, calls
+
+
+def test_clear_matches_are_never_asked():
+    ask, calls = _ask({})
+    m = {0: Match(3, 0.2, False, 4, 1.4), 1: Match(None, 9.0, False, 5, 9.0)}
+    assert resolve_close_calls(m, ask) == m and calls == []
+
+
+def test_ambiguous_yes_keeps_match():
+    ask, _ = _ask({(0, 3): "yes"})
+    out = resolve_close_calls({0: Match(3, 0.5, True, 4, 0.6)}, ask)
+    assert out[0].board == 3 and not out[0].ambiguous
+
+
+def test_ambiguous_no_switches_to_runner_up():
+    ask, _ = _ask({(0, 3): "no", (0, 4): "yes"})
+    out = resolve_close_calls({0: Match(3, 0.5, True, 4, 0.6)}, ask)
+    assert out[0].board == 4
+
+
+def test_ambiguous_no_and_runner_up_no_makes_new_board():
+    ask, _ = _ask({(0, 3): "no", (0, 4): "no"})
+    assert resolve_close_calls({0: Match(3, 0.5, True, 4, 0.6)}, ask)[0].board is None
+
+
+def test_unsure_stays_ambiguous():
+    ask, _ = _ask({})
+    out = resolve_close_calls({0: Match(3, 0.5, True, 4, 0.6)}, ask)
+    assert out[0].board == 3 and out[0].ambiguous
+
+
+def test_near_miss_merged_when_same():
+    ask, _ = _ask({(0, 7): "yes"})
+    out = resolve_close_calls({0: Match(None, MAX_COST + 0.5, False, 7, MAX_COST + 0.5)}, ask)
+    assert out[0].board == 7
+
+
+def test_near_miss_never_steals_a_taken_board():
+    ask, calls = _ask({(1, 7): "yes"})
+    m = {0: Match(7, 0.3, False), 1: Match(None, MAX_COST + 0.5, False, 7, MAX_COST + 0.5)}
+    assert resolve_close_calls(m, ask)[1].board is None and calls == []
