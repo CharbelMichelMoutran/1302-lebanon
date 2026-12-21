@@ -59,6 +59,10 @@ class Supabase:
         r = self._check(self.s.post(f"{self.url}/rest/v1/rpc/{fn}", json=args, headers=self.h))
         return r.json() if r.content else None  # functions returning void send an empty body
 
+    def delete_where(self, table: str, params: dict) -> None:
+        """Delete with raw PostgREST filters, e.g. {"id": "in.(a,b)"}."""
+        self._check(self.s.delete(f"{self.url}/rest/v1/{table}", params=params, headers=self.h))
+
     def delete(self, table: str, match: dict) -> None:
         params = {k: f"eq.{v}" for k, v in match.items()}
         self._check(self.s.delete(f"{self.url}/rest/v1/{table}", params=params, headers=self.h))
@@ -69,6 +73,28 @@ class Supabase:
                         headers={**self.h, "Content-Type": content_type, "x-upsert": "true"})
         self._check(r)
         return path
+
+    def list_files(self, bucket: str, prefix: str) -> list[str]:
+        """Every file path under prefix (folders expanded)."""
+        out, offset = [], 0
+        while True:
+            r = self._check(self.s.post(f"{self.url}/storage/v1/object/list/{bucket}", headers=self.h,
+                                        json={"prefix": prefix, "limit": 1000, "offset": offset})).json()
+            for o in r:
+                path = f"{prefix}{o['name']}"
+                out += self.list_files(bucket, path + "/") if o.get("id") is None else [path]
+            if len(r) < 1000:
+                return out
+            offset += 1000
+
+    def delete_files(self, bucket: str, paths: list[str]) -> None:
+        for i in range(0, len(paths), 500):
+            self._check(self.s.delete(f"{self.url}/storage/v1/object/{bucket}", headers=self.h,
+                                      json={"prefixes": paths[i:i + 500]}))
+
+    def photo(self, path: str) -> bytes:
+        """A file from the public 'photos' bucket."""
+        return self._check(self.s.get(f"{self.url}/storage/v1/object/public/photos/{path}")).content
 
     def download(self, bucket: str, path: str, dest) -> None:
         with self.s.get(f"{self.url}/storage/v1/object/{bucket}/{path}", headers=self.h, stream=True) as r:

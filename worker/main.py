@@ -9,7 +9,9 @@ Local test on a video file + GPS log, writing to the real Supabase project:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
+import signal
 import tempfile
 import time
 import traceback
@@ -36,7 +38,7 @@ def run(db: Supabase, model, segment: dict, video: Path, gps_path: Path, **kw) -
     t0 = time.time()
     try:
         res = process_segment(db, model, segment, video, GpsLog.load(gps_path), imgsz=IMGSZ, **kw)
-    except Exception as e:
+    except BaseException as e:  # also a cancel/timeout (SIGTERM -> SystemExit, see main): never stay "processing"
         db.update("segments", {"id": segment["id"]}, {"status": "failed", "error": f"{type(e).__name__}: {e}"[:500]})
         finish_drive_if_complete(db, segment["drive_id"])
         raise
@@ -69,6 +71,10 @@ def local(args) -> None:
     print(f"drive {drive['id']}; crop variants (if any) in {out}")
 
 
+def _on_sigterm(signum, frame) -> None:
+    raise SystemExit("cancelled (SIGTERM)")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -80,6 +86,12 @@ def main() -> None:
     lo.add_argument("--out", default="data/worker_local")
     lo.add_argument("--crop-variants", type=float, nargs="*", default=[])
     args = ap.parse_args()
+    # Cloud Run stops a cancelled or timed-out job with SIGTERM. Turn it into an exception so
+    # run() marks the segment failed and the drive doesn't stay "processing" forever.
+    signal.signal(signal.SIGTERM, _on_sigterm)
+    # INFO: shows each tiebreak decision in the Cloud Run logs; httpx/openai chatter stays quiet
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         job() if args.cmd == "job" else local(args)
     except Exception:

@@ -5,7 +5,8 @@ deletes what an earlier run wrote for that segment), so this is safe to repeat. 
 purpose: matching reads the boards near a segment and then writes, so two segments of the same
 street processed at the same time could both create the same board.
 
-Usage: .venv/bin/python scripts/reprocess.py [drive-id-prefix ...]   (default: every segment)
+Usage: .venv/bin/python scripts/reprocess.py [--from N] [drive-id-prefix ...]   (default: every segment)
+--from N resumes at the Nth segment (1-based, as printed) after an interrupted run.
 """
 
 import subprocess
@@ -18,10 +19,16 @@ GCLOUD = "/opt/homebrew/bin/gcloud"
 
 def main() -> None:
     db = Supabase()
+    args = sys.argv[1:]
+    start = 1
+    if args[:1] == ["--from"]:
+        start, args = int(args[1]), args[2:]
     segs = db.select("segments", {"select": "id,drive_id,idx,started_at", "order": "started_at"})
-    if len(sys.argv) > 1:
-        segs = [s for s in segs if any(s["drive_id"].startswith(p) for p in sys.argv[1:])]
+    if args:
+        segs = [s for s in segs if any(s["drive_id"].startswith(p) for p in args)]
     for n, s in enumerate(segs, 1):
+        if n < start:
+            continue
         db.update("segments", {"id": s["id"]}, {"status": "uploaded", "error": None})
         r = subprocess.run([GCLOUD, "run", "jobs", "execute", "worker", "--region=europe-west3", "--wait",
                             f"--update-env-vars=SEGMENT_ID={s['id']}"], capture_output=True, text=True)

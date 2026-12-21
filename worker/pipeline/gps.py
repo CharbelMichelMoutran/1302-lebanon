@@ -39,6 +39,14 @@ def bearing_deg(lat1, lon1, lat2, lon2) -> float:
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
 
+def offset_point(lat: float, lon: float, bearing: float, dist_m: float) -> tuple[float, float]:
+    """The point dist_m from (lat, lon) toward compass bearing (flat approximation, fine for metres)."""
+    b = math.radians(bearing)
+    dlat = dist_m * math.cos(b) / EARTH_R
+    dlon = dist_m * math.sin(b) / (EARTH_R * math.cos(math.radians(lat)))
+    return lat + math.degrees(dlat), lon + math.degrees(dlon)
+
+
 @dataclass
 class Fix:
     lat: float
@@ -48,7 +56,7 @@ class Fix:
 
 
 class GpsLog:
-    def __init__(self, started_at: datetime, t_s, lat, lon, acc, heading):
+    def __init__(self, started_at: datetime, t_s, lat, lon, acc, heading, phone_up: Optional[str] = None):
         order = np.argsort(t_s)
         self.started_at = started_at
         self.t = np.asarray(t_s, float)[order]
@@ -56,6 +64,7 @@ class GpsLog:
         self.lon = np.asarray(lon, float)[order]
         self.acc = np.asarray(acc, float)[order]
         self.heading = np.asarray(heading, float)[order]  # NaN where the phone gave none
+        self.phone_up = phone_up  # phone edge pointing up while recording (recorder's gravity sensor)
 
     @classmethod
     def load(cls, path: Path) -> "GpsLog":
@@ -73,6 +82,7 @@ class GpsLog:
             [p["lon"] for p in pts],
             [p["acc"] if p.get("acc") is not None else nan for p in pts],
             [p["heading"] if p.get("heading") is not None else nan for p in pts],
+            d.get("phone_up"),
         )
 
     def at(self, t: float) -> Fix:

@@ -19,8 +19,10 @@ const GPS_OK_M = 50;                 // need a fix at least this accurate to sta
 const PRE_ROLL_MS = 3000;            // GPS fixes from just before a segment, for interpolation
 
 type Phase = "checking" | "unsupported" | "intro" | "align" | "recording" | "stopped";
-// ok/msg = advisory angle hint (never blocks recording); uiRot = degrees to turn the overlay
-type Tilt = { ok: boolean; msg: string; uiRot: number } | null;
+// ok/msg = advisory angle hint (never blocks recording); uiRot = degrees to turn the overlay;
+// up = phone edge pointing up, saved with each segment so the worker knows whether to turn the video
+type PhoneUp = "top" | "bottom" | "left" | "right";
+type Tilt = { ok: boolean; msg: string; uiRot: number; up: PhoneUp } | null;
 
 function needsMotionPermission(): boolean {
   return typeof DeviceMotionEvent !== "undefined" &&
@@ -59,9 +61,10 @@ function checkTilt(raw: { x: number; y: number; z: number }): Tilt {
   const sideways = Math.abs(u.x) > Math.abs(u.y);
   const screenPortrait = window.innerHeight > window.innerWidth;
   const uiRot = sideways && screenPortrait ? (u.x > 0 ? 90 : -90) : 0;
-  if (!sideways) return { ok: false, msg: "Tip: hold the phone sideways", uiRot };
-  if (Math.abs(u.z) / n > 0.8) return { ok: false, msg: "Tip: point the camera at the road ahead", uiRot };
-  return { ok: true, msg: "", uiRot };
+  const up: PhoneUp = sideways ? (u.x > 0 ? "right" : "left") : u.y > 0 ? "top" : "bottom";
+  if (!sideways) return { ok: false, msg: "Tip: hold the phone sideways", uiRot, up };
+  if (Math.abs(u.z) / n > 0.8) return { ok: false, msg: "Tip: point the camera at the road ahead", uiRot, up };
+  return { ok: true, msg: "", uiRot, up };
 }
 
 export default function Recorder() {
@@ -153,13 +156,16 @@ export default function Recorder() {
 
   // One stable listener (so it can be removed), throttled: no need to re-render 60 times a second.
   const lastTilt = useRef(0);
+  const phoneUp = useRef<PhoneUp | null>(null);
   const onMotion = useRef((e: DeviceMotionEvent) => {
     const g = e.accelerationIncludingGravity;
     if (!g || g.x == null || g.y == null || g.z == null) return;
     const now = performance.now();
     if (now - lastTilt.current < 300) return;
     lastTilt.current = now;
-    setTilt(checkTilt({ x: g.x, y: g.y, z: g.z }));
+    const t = checkTilt({ x: g.x, y: g.y, z: g.z });
+    phoneUp.current = t?.up ?? null;
+    setTilt(t);
   });
 
   // The <video> preview only exists from the align screen on, so attach the camera then.
@@ -185,7 +191,7 @@ export default function Recorder() {
         key: `${driveId.current}/${idx}`, driveId: driveId.current!, idx, startedAt,
         ext: format.current!.ext, mime: format.current!.mime,
         video: new Blob(chunks, { type: format.current!.mime }),
-        gps: { started_at: startedAt, points },
+        gps: { started_at: startedAt, points, phone_up: phoneUp.current },
       });
       kick();
       if (recording.current) {
@@ -250,14 +256,14 @@ export default function Recorder() {
   if (phase === "unsupported" || phase === "intro") {
     return (
       <div className="mx-auto max-w-md space-y-4 p-6">
-        <h1 className="text-xl font-semibold">Record a drive</h1>
+        <h1 className="font-display text-4xl leading-none tracking-tight">Record a <em>drive</em></h1>
         {phase === "intro" && (
           <>
             <PermissionSetup onReady={onPermissions} />
-            <Link href="/guide" className="block text-center text-sm text-indigo-700 underline">How to film (1 minute read)</Link>
+            <Link href="/guide" className="block text-center text-sm text-ink underline underline-offset-4">How to film (1 minute read)</Link>
           </>
         )}
-        {problem && <p className="rounded bg-red-50 p-3 text-red-800">{problem}</p>}
+        {problem && <p className="rounded-xl bg-red-50 p-3 text-red-800 ring-1 ring-red-100">{problem}</p>}
         <UploadStatus upload={upload} />
       </div>
     );
@@ -271,7 +277,7 @@ export default function Recorder() {
         {upload.pending > 0 && <p className="font-medium">Keep this page open until the upload reaches 100%.</p>}
         {drive && (
           <p>
-            {drive.status === "done" ? <>Done: <b>{drive.boards_found}</b> boards found. <Link href="/" className="text-blue-700 underline">See the map</Link></>
+            {drive.status === "done" ? <>Done: <b>{drive.boards_found}</b> boards found. <Link href="/map" className="underline underline-offset-4">See the map</Link></>
               : drive.status === "failed" ? "Processing failed. We'll look into it."
               : upload.pending > 0 ? "Processing starts as each part finishes uploading." : "Processing… new boards appear on the map as they are found."}
           </p>
@@ -339,13 +345,13 @@ export default function Recorder() {
 function UploadStatus({ upload }: { upload: UploadState }) {
   if (!upload.pending && !upload.error) return null;
   return (
-    <div className="rounded bg-neutral-100 p-3 text-sm">
+    <div className="rounded-xl bg-wash p-3 text-sm ring-1 ring-line">
       {upload.pending > 0 && (
         <div>
           Uploading {upload.pending} part{upload.pending === 1 ? "" : "s"}
           {upload.progress != null && ` (current: ${Math.round(upload.progress * 100)}%)`}
-          <div className="mt-1 h-2 rounded bg-neutral-300">
-            <div className="h-2 rounded bg-blue-700" style={{ width: `${Math.round((upload.progress ?? 0) * 100)}%` }} />
+          <div className="mt-1 h-2 rounded-full bg-line">
+            <div className="h-2 rounded-full bg-ink" style={{ width: `${Math.round((upload.progress ?? 0) * 100)}%` }} />
           </div>
         </div>
       )}

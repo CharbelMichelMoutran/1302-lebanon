@@ -12,7 +12,8 @@ export type PendingSegment = {
   ext: "mp4" | "webm";
   mime: string;
   video: Blob;
-  gps: { started_at: string; points: GpsPoint[] };
+  // phone_up: phone edge pointing up while recording (gravity sensor), null if unknown
+  gps: { started_at: string; points: GpsPoint[]; phone_up: string | null };
   segmentId?: string;    // set once registered with the server
   videoPath?: string;
   gpsPath?: string;

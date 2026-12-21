@@ -1,0 +1,11 @@
+# ByteTrack with a long memory. Ultralytics' default keeps a lost track for 30 frames; we sample
+# at 5 fps, so that is 6 s, and a car stopped in traffic re-identified the same shop sign under a
+# new ID every few seconds (25 boards for 3 signs on the first clean drive). 150 frames = 30 s.
+# Everything else is the Ultralytics default.
+tracker_type: bytetrack
+track_high_thresh: 0.25
+track_low_thresh: 0.1
+new_track_thresh: 0.25
+track_buffer: 150
+match_thresh: 0.8
+fuse_score: True
