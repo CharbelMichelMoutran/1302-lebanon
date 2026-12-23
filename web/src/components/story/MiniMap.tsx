@@ -32,8 +32,10 @@ export default function MiniMap() {
             <path strokeWidth="3" d="M236 180 C300 170 360 200 420 190" />
             <path strokeWidth="3" d="M90 200 C140 196 180 210 230 204" />
           </g>
-          <circle cx="150" cy="201" r="13" fill="#0c1a2b" />
-          <text x="150" y="205" textAnchor="middle" fontSize="11" fontWeight="600" fill="#fff">12</text>
+          <g aria-hidden="true">
+            <circle cx="150" cy="201" r="13" fill="#0c1a2b" />
+            <text x="150" y="205" textAnchor="middle" fontSize="11" fontWeight="600" fill="#fff">12</text>
+          </g>
           {DOTS.map((dot, i) => (
             <g
               key={i}

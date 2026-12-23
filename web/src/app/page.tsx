@@ -104,7 +104,7 @@ export default function Story() {
               <p className="text-sm text-muted">Art. 4-4: no ads “on lighting, electricity and telephone poles, and on trees”.</p>
             </blockquote>
             <p className="text-muted">
-              The decree is in force, but road-safety advocates call it “the suspended decree”. Posters go up on
+              The decree is officially in force, yet so rarely enforced that road-safety advocates call it “the suspended decree”. Posters go up on
               poles, boards lean over roads, and when a storm hits, some fall: onto a bus in Dora in 2020, onto a
               car on the Rmeileh highway in 2023.
             </p>

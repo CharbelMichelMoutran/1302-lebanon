@@ -13,7 +13,7 @@ export default function RevealSlider({ raw, boxed, alt, width, height }: { raw: 
     <div className="relative select-none overflow-hidden rounded-md">
       <Image src={raw} alt={alt} width={width} height={height} priority className="block w-full" />
       <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${pos}%)` }}>
-        <Image src={boxed} alt="" width={width} height={height} priority className="block w-full" />
+        <Image src={boxed} alt={`${alt}, with the detector's yellow box around each display`} width={width} height={height} priority className="block w-full" />
       </div>
 
       <span className="pointer-events-none absolute left-3 top-3 rounded-[3px] bg-white/90 px-2 py-1 text-[11px] uppercase tracking-[0.1em] text-ink">Raw frame</span>
